@@ -1,4 +1,4 @@
-const { PassThrough } = require('node:stream');
+const { beginPlayback, manageWorker, openMusicStream } = require('./musicResources');
 const youtubeDl = require('youtube-dl-exec');
 const { Playlist, QueryType, Track, Util } = require('discord-player');
 const { YoutubeiExtractor } = require('discord-player-youtubei');
@@ -9,7 +9,6 @@ const { extractYoutubeVideoId, isSafePublicUrl } = require('./musicSource');
 const BRIDGED_SOURCES = new Set(['apple_music', 'spotify']);
 const SEARCH_LIMIT = 15;
 const SEARCH_TIMEOUT_MS = 20_000;
-const STREAM_STARTUP_TIMEOUT_MS = 20_000;
 const MATCH_CACHE_MAX = 500;
 const MATCH_CACHE_TTL_MS = 6 * 60 * 60_000;
 const matchCache = new Map();
@@ -112,7 +111,7 @@ function ytDlpTrack(player, extractor, requestedBy, entry, overrides = {}) {
 }
 
 // Wait for first audio chunk from yt-dlp stdout so upstream 403/unavailable errors surface cleanly before playback starts.
-async function createYoutubeDlStream(trackOrUrl) {
+async function createYoutubeDlStream(trackOrUrl, signal) {
   const rawUrl = typeof trackOrUrl === 'string' ? trackOrUrl : trackOrUrl?.url;
   const videoId = extractYoutubeVideoId(rawUrl);
   const targetUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : rawUrl;
@@ -121,86 +120,14 @@ async function createYoutubeDlStream(trackOrUrl) {
   }
 
   const isLive = Boolean(trackOrUrl?.live || trackOrUrl?.metadata?.live);
-  const child = youtubeDl.exec(targetUrl, {
+  const flags = {
     ...ytDlpBaseOptions(),
     format: isLive ? 'best[height<=360]/best' : 'bestaudio[acodec=opus]/bestaudio/best',
     noPlaylist: true,
     noProgress: true,
     output: '-',
-  });
-
-  let stderrTail = '';
-  child.stderr?.on('data', chunk => {
-    stderrTail = (stderrTail + chunk.toString()).slice(-400);
-  });
-  child.catch(() => {});
-
-  const stdout = child.stdout;
-  if (!stdout) {
-    try { child.kill(); } catch {}
-    throw new Error('yt-dlp did not expose an audio stream.');
-  }
-
-  const output = new PassThrough({ highWaterMark: 1 << 20 });
-  const killChild = () => {
-    if (!child.killed) {
-      try { child.kill(); } catch {}
-    }
   };
-
-  output.once('close', killChild);
-  output.once('error', killChild);
-
-  await new Promise((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      killChild();
-      reject(new Error('Audio stream timed out before first byte.'));
-    }, STREAM_STARTUP_TIMEOUT_MS);
-    timer.unref?.();
-
-    const cleanupStartup = () => {
-      clearTimeout(timer);
-      stdout.off('data', onFirstChunk);
-      stdout.off('end', onEarlyEnd);
-      stdout.off('error', onEarlyError);
-      child.off?.('exit', onEarlyExit);
-    };
-
-    const onFirstChunk = chunk => {
-      if (settled) return;
-      settled = true;
-      cleanupStartup();
-      output.write(chunk);
-      stdout.pipe(output);
-      stdout.once('error', err => output.destroy(err));
-      resolve();
-    };
-
-    const failStartup = message => {
-      if (settled) return;
-      settled = true;
-      cleanupStartup();
-      killChild();
-      output.destroy();
-      reject(new Error(stderrTail.trim() || message));
-    };
-
-    const onEarlyEnd = () => failStartup('Audio stream ended before producing data.');
-    const onEarlyError = err => failStartup(err?.message || 'Audio stream failed.');
-    const onEarlyExit = code => {
-      if (code && code !== 0) failStartup(`yt-dlp exited with code ${code}.`);
-    };
-
-    stdout.once('data', onFirstChunk);
-    stdout.once('end', onEarlyEnd);
-    stdout.once('error', onEarlyError);
-    child.once?.('exit', onEarlyExit);
-  });
-
-  return output;
+  return openMusicStream(youtubeDl.constants.YOUTUBE_DL_PATH, [targetUrl, ...youtubeDl.args(flags)], { signal });
 }
 
 // Resolve a YouTube video strictly by its 11-char ID without calling YoutubeiExtractor's broken format selector or falling back to keyword search.
@@ -255,7 +182,7 @@ async function resolveYoutubeVideoTrack(videoId, player, requestedBy, { fetchFn 
       child,
       SEARCH_TIMEOUT_MS,
       'yt-dlp direct video lookup timed out.',
-      () => child.kill()
+      manageWorker(child)
     );
     const entry = parseYtDlpOutput(execution);
     if (entry && (!entry.id || entry.id === videoId)) {
@@ -305,7 +232,7 @@ async function resolveYoutubePlaylistTracks(playlistUrl, player, requestedBy) {
     child,
     SEARCH_TIMEOUT_MS,
     'yt-dlp playlist lookup timed out.',
-    () => child.kill()
+    manageWorker(child)
   );
   const data = parseYtDlpOutput(execution);
   const entries = Array.isArray(data?.entries) ? data.entries : [];
@@ -351,7 +278,7 @@ async function resolveDirectUrlTrack(url, player, requestedBy) {
     child,
     SEARCH_TIMEOUT_MS,
     'Direct URL metadata lookup timed out.',
-    () => child.kill()
+    manageWorker(child)
   );
   const entry = parseYtDlpOutput(execution);
   if (!entry) throw new Error('No playable media at URL.');
@@ -392,7 +319,7 @@ async function searchWithYtDlp(query, requestedBy, player, extractor) {
     child,
     SEARCH_TIMEOUT_MS,
     'yt-dlp search timed out.',
-    () => child.kill()
+    manageWorker(child)
   );
   const result = parseYtDlpOutput(execution);
 
@@ -507,8 +434,9 @@ async function getCachedMatch(track, player) {
 }
 
 async function smartMusicBridge(track, _queryType, queue) {
-  if (track?.source === 'direct' || track?.metadata?.directStream) {
-    return createYoutubeDlStream(track);
+  const signal = beginPlayback(queue, track);
+  if (track.source === 'youtube' || track.source === 'direct' || track.metadata?.directStream) {
+    return createYoutubeDlStream(track, signal);
   }
   if (!BRIDGED_SOURCES.has(track.source)) return null;
 
@@ -520,7 +448,7 @@ async function smartMusicBridge(track, _queryType, queue) {
     + `${track.title} -> ${bridgedTrack.title}`
   );
 
-  return extractor.stream(bridgedTrack);
+  return createYoutubeDlStream(bridgedTrack, signal);
 }
 
 async function preloadSmartMatches(tracks, player, limit = 5) {
