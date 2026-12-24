@@ -13,6 +13,7 @@ const { startMusicHealth, stopMusicHealth } = require('./src/utils/musicHealth')
 const { MusicLibrary } = require('./src/utils/musicLibrary');
 const { SmartDj } = require('./src/utils/smartDj');
 const { createYoutubeDlStream } = require('./src/utils/smartMusicBridge');
+const { registerMusicCleanup, shutdownMusicResources } = require('./src/utils/musicResources');
 const { TeamManager } = require('./src/utils/teamManager');
 const { CommunityStore } = require('./src/utils/communityStore');
 
@@ -63,6 +64,7 @@ async function shutdown(signal) {
     ]);
     client.destroy();
   } finally {
+    await shutdownMusicResources();
     process.exit(0);
   }
 }
@@ -87,6 +89,7 @@ process.once('SIGTERM', () => shutdown('SIGTERM'));
     },
   });
 
+  registerMusicCleanup(client.player.events);
   client.player.events.on('connection', queue => startMusicHealth(queue));
 
   client.player.events.on('playerStart', (queue, track) => {

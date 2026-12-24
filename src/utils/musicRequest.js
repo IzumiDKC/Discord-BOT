@@ -8,6 +8,7 @@ const {
   resolveYoutubeVideoTrack,
   smartMusicBridge,
 } = require('./smartMusicBridge');
+const { trackTranscoder } = require('./musicResources');
 const { filtersForPreset, getAudioPreset } = require('./musicAudio');
 
 const DEFAULT_MUSIC_VOLUME = 55;
@@ -103,6 +104,7 @@ async function playMusicRequest({ client, voiceChannel, textChannel, requester, 
       bufferingTimeout: 1_000,
       disableFallbackStream: true,
       onBeforeCreateStream: smartMusicBridge,
+      onAfterCreateStream: trackTranscoder,
       preferBridgedMetadata: true,
     },
   };
