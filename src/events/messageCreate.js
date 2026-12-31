@@ -1,4 +1,5 @@
-const { createAutoReply } = require('../utils/autoReply');
+const { botCall, createAutoReply } = require('../utils/autoReply');
+const { assistantEnabled, limitedRequest, requestAssistant } = require('../utils/aiAssistant');
 const { playMusicRequest } = require('../utils/musicRequest');
 const { musicControls, musicRequestEmbed, statusEmbed } = require('../utils/musicUi');
 
@@ -76,9 +77,11 @@ async function handleMusicRequest(message, client) {
 module.exports = {
   name: 'messageCreate',
   async execute(message, client) {
-    if (message.channelId === MUSIC_REQUEST_CHANNEL_ID) {
-      if (message.author?.bot || message.webhookId || !message.guildId) return;
+    if (message.author?.bot || message.webhookId || !message.guildId) return;
+    const call = botCall(message, client);
+    if (await client.moodRadio?.handle(message, call)) return;
 
+    if (call === null && message.channelId === MUSIC_REQUEST_CHANNEL_ID) {
       const previous = pendingRequests.get(message.channelId) || Promise.resolve();
       const current = previous.then(() => handleMusicRequest(message, client))
         .catch(error => console.error('[Music Request]', error));
@@ -90,8 +93,21 @@ module.exports = {
       return;
     }
 
-    const response = createAutoReply(message, client);
+    if (call === null) return;
+    const response = createAutoReply(message, client, Date.now(), call);
     if (!response) return;
+    if (response.intent === 'fallback' && call && process.env.MENTION_AI_ENABLED === 'true' && assistantEnabled()) {
+      try {
+        const answer = await limitedRequest(message.guildId, message.author.id, () => requestAssistant({
+          instructions: 'Reply briefly and warmly in the language used by the user. You are a Discord chat assistant. You cannot change server state, inspect private data or execute commands. Never claim to have done so.',
+          input: call.slice(0, 1000),
+          maxOutputTokens: 250,
+        }));
+        response.payload = { content: answer.slice(0, 1900), allowedMentions: { parse: [], repliedUser: false } };
+      } catch (error) {
+        console.warn('[Mention reply]', error.message);
+      }
+    }
     await message.reply(response.payload).catch(error => {
       console.warn('[Auto Reply]', error.message);
     });

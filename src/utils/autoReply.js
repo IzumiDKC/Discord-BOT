@@ -16,11 +16,27 @@ function normalizeText(value) {
     .replace(/\s+/g, ' ');
 }
 
-function isAddressed(message, normalized) {
-  const botId = message.client?.user?.id;
-  const mentioned = botId ? message.mentions?.users?.has?.(botId) : false;
-  const usesPrefix = normalized === 'm' || normalized.startsWith('m ');
-  return Boolean(mentioned || usesPrefix);
+// null means ordinary conversation; an empty string is a direct call without a question.
+function botCall(message, client) {
+  const user = client.user || message.client?.user;
+  const text = message.content?.trim() || '';
+  if (!text) return null;
+  if (user?.id && (message.mentions?.users?.has?.(user.id)
+    || message.mentions?.repliedUser?.id === user.id
+    || text.includes(`<@${user.id}>`) || text.includes(`<@!${user.id}>`))) {
+    return text.replaceAll(`<@${user.id}>`, '').replaceAll(`<@!${user.id}>`, '').trim();
+  }
+  const normal = normalizeText(text);
+  if (/^m(?: |$)/.test(normal)) return text;
+  for (const name of [message.guild?.members?.me?.displayName, user?.username]) {
+    const alias = normalizeText(name);
+    if (!alias) continue;
+    if (normal === alias) return '';
+    if (normal === `${alias} oi` || normal.startsWith(`${alias} oi `)) {
+      return text.replace(/^.*?\s(?:ơi|oi)(?=$|[\s,!:?.])[,!:?.\s]*/iu, '');
+    }
+  }
+  return null;
 }
 
 function detectIntent(content, addressed = false) {
@@ -58,13 +74,14 @@ function currentQueue(message, client) {
 function responseFor(intent, message, client) {
   const queue = currentQueue(message, client);
   const current = queue?.currentTrack;
+  const label = current?.url ? `[${trackTitle(current)}](${current.url})` : trackTitle(current);
 
   switch (intent) {
     case 'now_playing':
       return current
         ? {
             title: '🎵 Đang phát',
-            description: `**[${trackTitle(current)}](${current.url})**\nCòn **${queue.tracks.size} bài** trong hàng chờ • âm lượng **${queue.node.volume}%**.`,
+            description: `**${label}**\nCòn **${queue.tracks.size} bài** trong hàng chờ • âm lượng **${queue.node.volume}%**.`,
           }
         : { title: '🌙 Đang yên tĩnh', description: 'Hiện chưa có nhạc. Vào voice rồi dùng `/play` nhé.' };
     case 'queue':
@@ -73,7 +90,7 @@ function responseFor(intent, message, client) {
         : { title: '📭 Hàng chờ trống', description: 'Dùng `/play query:<tên bài hoặc link>` để bắt đầu.' };
     case 'music_help':
       return {
-        title: '🎧 Phát nhạc cùng Momoka',
+        title: '🎧 Phát nhạc',
         description: 'Vào một kênh voice rồi dùng `/play`. Mình nhận **tên bài**, link **YouTube**, **Spotify album/playlist** và **SoundCloud**.\n\nĐiều khiển bằng `/music` hoặc các nút dưới thẻ Now Playing.',
       };
     case 'controls':
@@ -83,15 +100,15 @@ function responseFor(intent, message, client) {
       };
     case 'help':
       return {
-        title: '✨ Momoka có thể giúp gì?',
+        title: '✨ Mình có thể giúp gì?',
         description: '**Cú pháp nhanh:** `m now` • `m queue` • `m play` • `m controls`\n\n🎵 `/play` và `/music` — phát, xếp hàng và điều khiển nhạc\n🎮 `/team` — tìm đồng đội chơi game\n🎫 `/ticket` — hỗ trợ ticket\n📡 `/ping` — kiểm tra độ trễ\nℹ️ `/info` — thông tin bot',
       };
     case 'identity':
-      return { title: '🌸 Momoka', description: 'Mình là bot âm nhạc và tiện ích của server. Gõ `m help` hoặc mention mình khi cần nhé.' };
+      return { title: client.user?.username || 'Hoshi', description: 'Mình là bot âm nhạc và tiện ích của server. Gõ `m help` hoặc mention mình khi cần nhé.' };
     case 'thanks':
       return { title: '💗 Không có gì!', description: 'Cứ gõ `m help` khi bạn cần nhé.' };
     case 'greeting':
-      return { title: `👋 Chào ${message.member?.displayName || message.author.username}!`, description: 'Momoka đây. Muốn nghe gì thì vào voice và dùng `/play` nha 🎶' };
+      return { title: `👋 Chào ${message.member?.displayName || message.author.username}!`, description: 'Mình đây! Bạn muốn nghe nhạc hay cần mình giúp gì?' };
     case 'fallback':
       return { title: '🤔 Mình chưa hiểu rõ', description: 'Thử `m help`, `m now`, `m queue`, `m play` hoặc `m controls` nhé.' };
     default:
@@ -99,12 +116,12 @@ function responseFor(intent, message, client) {
   }
 }
 
-function createAutoReply(message, client, now = Date.now()) {
-  if (!message.content || message.author.bot) return null;
+function createAutoReply(message, client, now = Date.now(), call = botCall(message, client)) {
+  if (!message.content || message.author.bot || message.webhookId) return null;
 
-  const normalized = normalizeText(message.content);
-  const addressed = isAddressed(message, normalized);
-  const intent = detectIntent(normalized, addressed);
+  const normalized = normalizeText(call ?? message.content);
+  const intent = call !== null && (!normalized || normalized === 'oi')
+    ? 'greeting' : detectIntent(normalized, call !== null);
   if (!intent) return null;
 
   const cooldownKey = `${message.guildId || 'dm'}:${message.author.id}`;
@@ -118,18 +135,22 @@ function createAutoReply(message, client, now = Date.now()) {
   }
   cooldowns.set(cooldownKey, now);
 
-  const response = responseFor(intent, message, client);
+  const faq = intent === 'fallback' && message.guildId
+    ? Object.values(client.musicLibrary?.faq?.(message.guildId) || {})
+      .find(entry => normalizeText(entry.question) === normalized)
+    : null;
+  const response = faq ? { title: 'FAQ', description: faq.answer } : responseFor(intent, message, client);
   if (!response) return null;
 
   return {
-    intent,
+    intent: faq ? 'faq' : intent,
     payload: {
       embeds: [new EmbedBuilder()
         .setColor(0xF2A6C6)
         .setTitle(response.title)
         .setDescription(response.description)
-        .setFooter({ text: 'Momoka • m help | m now | m queue' })],
-      allowedMentions: { repliedUser: false },
+        .setFooter({ text: `${client.user?.username || 'Hoshi'} • m help | m now | m queue` })],
+      allowedMentions: { repliedUser: false, parse: [] },
     },
   };
 }
@@ -139,6 +160,7 @@ function resetCooldowns() {
 }
 
 module.exports = {
+  botCall,
   COOLDOWN_MS,
   createAutoReply,
   detectIntent,

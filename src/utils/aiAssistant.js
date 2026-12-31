@@ -1,12 +1,50 @@
-const DEFAULT_MODEL = 'gpt-5.6-luna';
+const DEFAULT_OPENAI_MODEL = 'gpt-5.6-luna';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.1-flash-lite';
 const COOLDOWN_MS = 30_000;
 const DAILY_REQUEST_LIMIT = 60;
 const recentCalls = new Map();
 const activeGuilds = new Set();
 const dailyCalls = new Map();
+let lastResponse;
+
+function configuration() {
+  const provider = (process.env.AI_PROVIDER ?? 'openai').trim().toLowerCase();
+  if (provider === 'gemini') {
+    return {
+      provider,
+      model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+      key: process.env.GEMINI_API_KEY?.trim(),
+    };
+  }
+  if (provider === 'openai') {
+    return {
+      provider,
+      model: process.env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL,
+      key: process.env.OPENAI_API_KEY?.trim(),
+    };
+  }
+  return { provider: 'invalid' };
+}
 
 function assistantEnabled() {
-  return Boolean(process.env.OPENAI_API_KEY);
+  return Boolean(configuration().key);
+}
+
+function assistantStatus(guildId) {
+  const { provider, model, key } = configuration();
+  const usage = dailyCalls.get(guildId);
+  const today = new Date().toISOString().slice(0, 10);
+  const matching = lastResponse?.provider === provider && lastResponse.model === model;
+  const safeModel = value => value && value !== key && /^[a-z0-9._:-]{1,100}$/i.test(value) ? value : null;
+  return {
+    provider,
+    configured: Boolean(key),
+    model: safeModel(model),
+    lastModel: matching ? safeModel(lastResponse.version) : null,
+    mentions: Boolean(key) && process.env.MENTION_AI_ENABLED === 'true',
+    used: usage?.day === today ? usage.count : 0,
+    limit: DAILY_REQUEST_LIMIT,
+  };
 }
 
 function outputText(response) {
@@ -18,28 +56,52 @@ function outputText(response) {
     .trim();
 }
 
+function geminiText(response) {
+  return (response.candidates?.[0]?.content?.parts || [])
+    .filter(part => !part.thought && typeof part.text === 'string')
+    .map(part => part.text)
+    .join('')
+    .trim();
+}
+
 async function requestAssistant({ instructions, input, maxOutputTokens = 400 }) {
-  if (!assistantEnabled()) throw new Error('AI is disabled. Add OPENAI_API_KEY to the bot environment and restart.');
-  const response = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || DEFAULT_MODEL,
+  const { provider, model, key } = configuration();
+  if (!key) throw new Error('AI is disabled. Check the provider and its API key.');
+  const gemini = provider === 'gemini';
+  if (gemini && !/^gemini-[a-z0-9.-]+$/i.test(model)) throw new Error('Invalid GEMINI_MODEL.');
+  const url = gemini
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`
+    : 'https://api.openai.com/v1/responses';
+  const question = input.slice(0, 12_000);
+  const body = gemini
+    ? {
+      systemInstruction: { parts: [{ text: instructions }] },
+      contents: [{ role: 'user', parts: [{ text: question }] }],
+      generationConfig: { maxOutputTokens },
+    }
+    : {
+      model,
       ...(process.env.OPENAI_MODEL ? {} : { reasoning: { effort: 'none' } }),
       instructions,
-      input: input.slice(0, 12_000),
+      input: question,
       max_output_tokens: maxOutputTokens,
       store: false,
-    }),
+    };
+  const response = await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(gemini ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` }),
+    },
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(25_000),
   });
   if (!response.ok) throw new Error(`AI request failed (HTTP ${response.status}).`);
-  const result = await response.json();
-  const text = outputText(result);
+  const result = await response.json().catch(() => { throw new Error('Invalid AI response.'); });
+  const text = gemini ? geminiText(result) : outputText(result);
   if (!text) throw new Error('AI returned an empty response.');
+  lastResponse = { provider, model, version: gemini ? result.modelVersion : result.model };
   return text;
 }
 
@@ -104,6 +166,7 @@ async function readTicketMessages(channel, limit = 50) {
 
 module.exports = {
   assistantEnabled,
+  assistantStatus,
   formatFaq,
   limitedRequest,
   outputText,

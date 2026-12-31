@@ -14,7 +14,36 @@ After pulling the branch and installing dependencies, run `npm run deploy` once 
 
 The library is stored in `data/music-library.json` and ignored by Git. Back up this file before replacing the VPS or its disk. Restarting the bot does not enable Smart DJ again automatically.
 
-AI is disabled unless `OPENAI_API_KEY` is set in the bot's environment. Optionally set `OPENAI_MODEL` (default: `gpt-5.6-luna`). AI calls are only made by explicit `/assistant` commands. Ticket transcripts are sent to the configured API only when authorized staff run summarize or triage; they are not saved to the library. AI calls have a 30-second per-user cooldown, one concurrent call per server, and an in-memory limit of 60 requests per server per UTC day. Restarting the bot resets that in-memory limit. API usage may cost money.
+## AI provider
+
+Choose one provider in the bot's private `.env`. For Gemini, create a fresh key in [Google AI Studio](https://aistudio.google.com/apikey). Never post the key in chat, add it to Git or reuse a key that was shared. Fill in the empty value only on the host.
+
+```dotenv
+AI_PROVIDER=gemini
+GEMINI_MODEL=gemini-3.1-flash-lite
+GEMINI_API_KEY=
+MENTION_AI_ENABLED=true
+```
+
+Existing installations default to `AI_PROVIDER=openai`, using `OPENAI_API_KEY` and optionally `OPENAI_MODEL` (default: `gpt-5.6-luna`). A missing key disables AI. No requests fall back to the other provider.
+
+After updating the code, run `npm run deploy` once to register `/assistant status`, then `pm2 restart discordbot --update-env`. The private status response shows the configured model, the version reported by the last successful API response since startup, and this server's local request count. Status never calls the API. "Configured" means a key is present, not that it is valid. Use `/assistant ask` with a non-sensitive question to test it, then check status again.
+
+AI calls are limited to explicit `/assistant` commands unless the mention option below is enabled. Questions, FAQs and any staff-requested ticket summaries or triage are processed by the selected provider. Do not submit private data. [Gemini free-tier data use and pricing](https://ai.google.dev/gemini-api/docs/pricing) differ from paid plans.
+
+AI calls have a 30-second per-user cooldown, one concurrent call per server, and an in-memory limit of 60 requests per server per UTC day. Restarting the bot resets that in-memory limit. Provider quotas and billing are separate.
+
+## Bot calls and mood radio
+
+Mention the bot, reply to a bot message, type its display name followed by "ơi", or use `m help`. Calls take priority over song requests. Greetings, controls, queue questions and exact FAQ matches work locally. Optionally set `MENTION_AI_ENABLED=true` with an API key and an available model to send an unrecognized, addressed question (up to 1,000 characters, no chat history) to the assistant. Answers are public in the original channel.
+
+Radio reads **text in the voice channel**, not microphone audio. Default: `1588185471895347290`, override with `RADIO_CHANNEL_ID`. Enable Message Content Intent and grant View Channel, Send Messages, Embed Links, Connect and Speak. This feature needs a working FFmpeg binary, no new slash commands.
+
+1. In that voice chat, a member with Manage Server attaches one authorized MP3, WAV, OGG or FLAC (up to 25 MiB) with the message `radio add chill`. Repeat for each track. Alternatively put files under `data/radio/<guild-id>/<mood>/` on the host. The library starts empty. It is ignored by Git; back it up separately.
+2. Join that voice channel. Type `radio chill` or describe your mood: "mình mệt quá" (chill), "cần tập trung" (focus), "hôm nay hơi buồn" (sad), "quẩy lên" (energy), "vui quá" (happy), "buồn ngủ" (sleep). Matching is local and accent-insensitive. Implicit changes are limited to one per minute. Use `radio status` to check the selected mood.
+3. Radio rotates local tracks after queued requests finish. Mood changes apply to the next radio track. Smart DJ and radio are mutually exclusive. Radio stops when nobody is listening; it does not auto-join on startup. `radio stop` stops radio but preserves manual requests. To re-enable automatic mood detection after a manual stop, explicitly request a mood again.
+
+Run `node --test test/moodRadio.test.js` for offline tests. Set `FFMPEG_BIN` to a working executable to also decode the test WAV.
 
 ## Community cards and rewards
 

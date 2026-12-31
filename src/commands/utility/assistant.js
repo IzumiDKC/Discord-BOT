@@ -3,6 +3,7 @@ const { playMusicRequest } = require('../../utils/musicRequest');
 const { queueEmbed } = require('../../utils/musicUi');
 const {
   assistantEnabled,
+  assistantStatus,
   formatFaq,
   limitedRequest,
   parseMusicIntent,
@@ -50,6 +51,7 @@ async function handleMusicIntent(interaction, client, intent) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('assistant').setDescription('Ask the server assistant or manage its FAQ')
+    .addSubcommand(sub => sub.setName('status').setDescription('Check the AI provider, model and daily usage'))
     .addSubcommand(sub => sub.setName('ask').setDescription('Ask about this server using its saved FAQ')
       .addStringOption(option => option.setName('question').setDescription('Your question').setMaxLength(500).setRequired(true)))
     .addSubcommand(sub => sub.setName('music').setDescription('Control music with a natural-language request')
@@ -69,6 +71,21 @@ module.exports = {
     const sub = interaction.options.getSubcommand();
     const group = interaction.options.getSubcommandGroup(false);
     const library = client.musicLibrary;
+
+    if (sub === 'status') {
+      const status = assistantStatus(guildId);
+      return interaction.reply({
+        content: [
+          `**AI provider:** ${status.provider} (${status.configured ? 'configured' : 'disabled'})`,
+          `**Configured model:** ${status.model || 'unavailable'}`,
+          `**Last model reported by the API:** ${status.lastModel || 'not yet confirmed'}`,
+          `**AI mention replies:** ${status.mentions ? 'on' : 'off'}`,
+          `**Server requests today (UTC):** ${status.used}/${status.limit}`,
+        ].join('\n'),
+        ephemeral: true,
+        allowedMentions: { parse: [] },
+      });
+    }
 
     if (group === 'faq') {
       if (sub === 'list') {
@@ -90,7 +107,7 @@ module.exports = {
     }
 
     if (!assistantEnabled()) {
-      return interaction.reply({ content: 'AI is disabled. Add OPENAI_API_KEY to the bot environment and restart.', ephemeral: true });
+      return interaction.reply({ content: 'AI is disabled. Check AI_PROVIDER and the matching API key, then restart the bot.', ephemeral: true });
     }
     if (['summarize', 'triage'].includes(sub)) {
       if (!isTicketChannel(interaction.channel)

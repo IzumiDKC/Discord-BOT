@@ -59,6 +59,29 @@ async function resolvePlayableQuery(client, resolvedInput, requester) {
   return resolvedInput.query;
 }
 
+function musicNodeOptions(textChannel, requester, audioPreset) {
+  return {
+    metadata: {
+      channel: textChannel,
+      requestedBy: requester,
+      audioPreset,
+    },
+    selfDeaf: false,
+    volume: DEFAULT_MUSIC_VOLUME,
+    defaultFFmpegFilters: filtersForPreset(audioPreset),
+    leaveOnEmpty: true,
+    leaveOnEmptyCooldown: 60_000,
+    leaveOnEnd: false,
+    leaveOnStop: true,
+    leaveOnStopCooldown: 10_000,
+    bufferingTimeout: 1_000,
+    disableFallbackStream: true,
+    onBeforeCreateStream: smartMusicBridge,
+    onAfterCreateStream: trackTranscoder,
+    preferBridgedMetadata: true,
+  };
+}
+
 async function playMusicRequest({ client, voiceChannel, textChannel, requester, query, shouldShuffle = false }) {
   const resolvedInput = await prepareMusicInput(query);
   const playableQuery = await resolvePlayableQuery(client, resolvedInput, requester);
@@ -87,26 +110,7 @@ async function playMusicRequest({ client, voiceChannel, textChannel, requester, 
       if (result.playlist) result.playlist.tracks = shuffledTracks;
       return result;
     },
-    nodeOptions: {
-      metadata: {
-        channel: textChannel,
-        requestedBy: requester,
-        audioPreset,
-      },
-      selfDeaf: false,
-      volume: DEFAULT_MUSIC_VOLUME,
-      defaultFFmpegFilters: filtersForPreset(audioPreset),
-      leaveOnEmpty: true,
-      leaveOnEmptyCooldown: 60_000,
-      leaveOnEnd: false,
-      leaveOnStop: true,
-      leaveOnStopCooldown: 10_000,
-      bufferingTimeout: 1_000,
-      disableFallbackStream: true,
-      onBeforeCreateStream: smartMusicBridge,
-      onAfterCreateStream: trackTranscoder,
-      preferBridgedMetadata: true,
-    },
+    nodeOptions: musicNodeOptions(textChannel, requester, audioPreset),
   };
 
   const playResult = await client.player.play(voiceChannel, playableQuery, playOptions);
@@ -128,4 +132,4 @@ async function playMusicRequest({ client, voiceChannel, textChannel, requester, 
   return { ...playResult, resolvedInput };
 }
 
-module.exports = { playMusicRequest };
+module.exports = { musicNodeOptions, playMusicRequest };

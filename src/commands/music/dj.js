@@ -33,6 +33,7 @@ module.exports = {
       return interaction.reply('Smart DJ is off. The current song and queue will keep playing.');
     }
 
+    client.moodRadio?.stop(guildId);
     await interaction.deferReply();
     const mood = interaction.options.getString('mood', true);
     client.smartDj.start({ guildId, voiceChannel, textChannel: interaction.channel, requester: interaction.user, mood });

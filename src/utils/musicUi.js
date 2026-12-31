@@ -69,6 +69,7 @@ function musicControls() {
 }
 
 function progressLine(queue) {
+  if (queue?.currentTrack?.source === 'radio') return `Radio • **${queue.currentTrack.metadata.mood}**`;
   const timestamp = queue?.node?.getTimestamp?.();
   const bar = queue?.node?.createProgressBar?.({ length: 16, indicator: '●', leftChar: '▬', rightChar: '▬' });
   if (!timestamp) return '`Live / không rõ thời lượng`';
@@ -82,7 +83,7 @@ function nowPlayingEmbed(queue, track) {
     .setColor(COLORS.success)
     .setAuthor({ name: 'NOW PLAYING  •  hoshi ♡' })
     .setTitle(truncate(trackTitle(track), 250))
-    .setURL(track.url)
+    .setURL(track.url || null)
     .setDescription(progressLine(queue))
     .addFields(
       { name: '🎧 Yêu cầu bởi', value: requesterLabel(track), inline: true },

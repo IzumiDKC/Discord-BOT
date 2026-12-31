@@ -85,6 +85,7 @@ module.exports = {
       }
 
       case 'stop':
+        client.moodRadio?.turnOff(interaction.guildId);
         client.smartDj.stop(interaction.guildId);
         await client.musicLibrary.clearQueue(interaction.guildId)
           .catch(error => console.error('[Music Library]', error));
