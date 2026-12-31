@@ -1,4 +1,5 @@
 const { beginPlayback, manageWorker, openMusicStream } = require('./musicResources');
+const { radioStream } = require('./radioLibrary');
 const youtubeDl = require('youtube-dl-exec');
 const { Playlist, QueryType, Track, Util } = require('discord-player');
 const { YoutubeiExtractor } = require('discord-player-youtubei');
@@ -435,6 +436,7 @@ async function getCachedMatch(track, player) {
 
 async function smartMusicBridge(track, _queryType, queue) {
   const signal = beginPlayback(queue, track);
+  if (track.source === 'radio') return radioStream(track, signal);
   if (track.source === 'youtube' || track.source === 'direct' || track.metadata?.directStream) {
     return createYoutubeDlStream(track, signal);
   }
@@ -463,6 +465,7 @@ async function preloadSmartMatches(tracks, player, limit = 5) {
 }
 
 function playbackSourceLabel(track) {
+  if (track?.source === 'radio') return `Radio • ${track.metadata.mood}`;
   if (track?.source === 'spotify') {
     return track.bridgedTrack
       ? 'Spotify catalog → matched YouTube audio'

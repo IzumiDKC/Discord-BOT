@@ -146,10 +146,12 @@ test('AI response extraction and intent parsing reject unsupported actions', () 
 });
 
 test('AI calls are opt-in, bounded and do not store API responses', async () => {
+  const originalProvider = process.env.AI_PROVIDER;
   const originalKey = process.env.OPENAI_API_KEY;
   const originalModel = process.env.OPENAI_MODEL;
   const originalFetch = global.fetch;
   try {
+    delete process.env.AI_PROVIDER;
     delete process.env.OPENAI_API_KEY;
     await assert.rejects(requestAssistant({ instructions: 'Test', input: 'Hello' }), /disabled/);
     process.env.OPENAI_API_KEY = 'test-only-key';
@@ -167,6 +169,8 @@ test('AI calls are opt-in, bounded and do not store API responses', async () => 
     assert.equal(await requestAssistant({ instructions: 'Test', input: 'Hello', maxOutputTokens: 200 }), 'Hello back');
   } finally {
     global.fetch = originalFetch;
+    if (originalProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = originalProvider;
     if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = originalKey;
     if (originalModel === undefined) delete process.env.OPENAI_MODEL;

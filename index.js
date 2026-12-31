@@ -12,6 +12,7 @@ const { markActiveAudioPreset } = require('./src/utils/musicAudio');
 const { startMusicHealth, stopMusicHealth } = require('./src/utils/musicHealth');
 const { MusicLibrary } = require('./src/utils/musicLibrary');
 const { SmartDj } = require('./src/utils/smartDj');
+const { MoodRadio } = require('./src/utils/moodRadio');
 const { createYoutubeDlStream } = require('./src/utils/smartMusicBridge');
 const { registerMusicCleanup, shutdownMusicResources } = require('./src/utils/musicResources');
 const { TeamManager } = require('./src/utils/teamManager');
@@ -33,6 +34,7 @@ client.musicPresence = new MusicPresence(client);
 client.musicIdle = new MusicIdleManager();
 client.musicLibrary = new MusicLibrary();
 client.smartDj = new SmartDj(client);
+client.moodRadio = new MoodRadio(client);
 client.teamManager = new TeamManager();
 client.communityStore = new CommunityStore();
 
@@ -53,6 +55,7 @@ async function shutdown(signal) {
   console.log(`[Shutdown] Received ${signal}, cleaning up...`);
   try {
     for (const queue of client.player.nodes.cache.values()) {
+      client.moodRadio.stop(queue.guild.id);
       stopMusicHealth(queue);
       client.musicIdle.cancel(queue);
       queue.delete();
@@ -119,6 +122,7 @@ process.once('SIGTERM', () => shutdown('SIGTERM'));
 
   client.player.events.on('emptyQueue', async queue => {
     if (queue.currentTrack) return;
+    if (await client.moodRadio.refill(queue.guild)) return;
     if (await client.smartDj.refill(queue)) return;
     if (queue.currentTrack || !queue.isEmpty()) return;
     await client.musicLibrary.clearQueue(queue.guild.id)
@@ -131,18 +135,21 @@ process.once('SIGTERM', () => shutdown('SIGTERM'));
   });
 
   client.player.events.on('queueDelete', queue => {
+    client.moodRadio.stop(queue.guild.id);
     stopMusicHealth(queue);
     client.musicIdle.cancel(queue);
     client.musicPresence.clear(queue.guild.id);
   });
 
   client.player.events.on('disconnect', queue => {
+    client.moodRadio.stop(queue.guild.id);
     stopMusicHealth(queue);
     client.musicIdle.cancel(queue);
     client.musicPresence.clear(queue.guild.id);
   });
 
   client.player.events.on('playerError', (queue, error, track) => {
+    if (track?.source === 'radio') client.moodRadio.stop(queue.guild.id);
     console.error('[Music Player Error]', error);
     client.smartDj.markFailed(queue.guild.id, track);
     queue.metadata?.channel?.send({

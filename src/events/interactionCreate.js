@@ -65,6 +65,7 @@ async function handleMusicButton(interaction, client) {
   }
   if (action === 'stop') {
     client.smartDj.stop(interaction.guildId);
+    client.moodRadio?.turnOff(interaction.guildId);
     await client.musicLibrary.clearQueue(interaction.guildId)
       .catch(error => console.error('[Music Library]', error));
     queue.delete();
