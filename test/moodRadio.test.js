@@ -73,7 +73,7 @@ test('calls beat keyword search; ignores bots, webhooks and unaddressed chatter'
   await chat('<@!789>', { channelId });
   await chat('<@789> hi', { channelId });
   assert.equal(replies.length, 1);
-  assert.match(replies[0].embeds[0].data.title, /guest/);
+  assert.match(replies[0].content, /guest/);
   assert.equal(plays.length, 0);
 });
 

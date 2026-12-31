@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { GatewayIntentBits, PermissionFlagsBits } = require('discord.js');
 const {
   createAutoReply,
   detectIntent,
@@ -81,4 +82,56 @@ test('applies per-user cooldown to prevent chat spam', () => {
   assert.ok(createAutoReply(message, client, 10_000));
   assert.equal(createAutoReply(message, client, 11_000), null);
   assert.ok(createAutoReply(message, client, 19_000));
+});
+
+function serverChat() {
+  const me = { permissions: { has: permission => permission === PermissionFlagsBits.Administrator } };
+  const guild = { members: { me }, roles: { everyone: {} }, voiceStates: { cache: new Map() } };
+  const channel = { id: 'here', isVoiceBased: () => false, members: new Map() };
+  const client = { options: { intents: new Set([GatewayIntentBits.GuildPresences]) } };
+  function ask(text) {
+    resetCooldowns();
+    const message = mockMessage(text, { guild, channel, mentions: { users: { has: () => true } } });
+    return createAutoReply(message, client);
+  }
+  return { guild, channel, client, ask };
+}
+
+test('small talk is not treated as an administrator or member lookup', () => {
+  const { ask, guild } = serverChat();
+  assert.equal(ask('alo thằng nào ac pnep k v').intent, 'fallback');
+  assert.equal(ask('admin là gì').intent, 'fallback');
+  assert.match(ask('quyền quản trị rồi mà?').payload.content, /mình có quyền/);
+  guild.members.me.permissions.has = () => false;
+  assert.match(ask('bot có quyền admin k').payload.content, /không có quyền/);
+});
+
+test('presence replies only include visible channel members with known active status', () => {
+  const { channel, guild, client, ask } = serverChat();
+  for (const [name, status] of [['An', 'online'], ['Bo', 'idle'], ['Vy', 'dnd'], ['X', 'offline'], ['Y', null], ['Bot', 'online']]) {
+    channel.members.set(name, { displayName: name, user: { bot: name === 'Bot' }, presence: { status } });
+  }
+  const { payload } = ask('alo thằng nào onl k v');
+  assert.match(payload.content, /An, Bo, Vy\.$/);
+  assert.deepEqual(payload.allowedMentions, { parse: [], repliedUser: false });
+  guild.members.cache = channel.members;
+  channel.isThread = () => true;
+  channel.members = { cache: new Map([['Bo', {}], ['unknown', {}]]) };
+  assert.match(ask('ai đang online?').payload.content, /1\*\* người: Bo\.$/);
+  client.options.intents.clear();
+  assert.match(ask('ai online?').payload.content, /chưa nhận/);
+});
+
+test('admin status never exposes a private room to a public channel', () => {
+  const { guild, channel, ask } = serverChat();
+  for (const [id, name] of [['here', 'An'], ['public', 'Bo'], ['private', 'Hidden']]) {
+    guild.voiceStates.cache.set(id, {
+      member: { displayName: name, user: { bot: false } },
+      channel: { id, permissionsFor: viewer => ({ has: flag => flag === PermissionFlagsBits.ViewChannel
+        && (id !== 'private' || viewer === guild.members.me) }) },
+    });
+  }
+  assert.match(ask('ai đang trong voice?').payload.content, /An, Bo\.$/);
+  channel.isVoiceBased = () => true;
+  assert.match(ask('có ai trong voice ko?').payload.content, /1\*\* người: An\.$/);
 });
