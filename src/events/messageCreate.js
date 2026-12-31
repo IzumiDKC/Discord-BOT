@@ -1,5 +1,6 @@
 const { botCall, createAutoReply } = require('../utils/autoReply');
 const { assistantEnabled, limitedRequest, requestAssistant } = require('../utils/aiAssistant');
+const { CHAT_STYLE } = require('../utils/hoshiChat');
 const { playMusicRequest } = require('../utils/musicRequest');
 const { musicControls, musicRequestEmbed, statusEmbed } = require('../utils/musicUi');
 
@@ -99,12 +100,15 @@ module.exports = {
     if (response.intent === 'fallback' && call && process.env.MENTION_AI_ENABLED === 'true' && assistantEnabled()) {
       try {
         const answer = await limitedRequest(message.guildId, message.author.id, () => requestAssistant({
-          instructions: 'Reply briefly and warmly in the language used by the user. You are a Discord chat assistant. You cannot change server state, inspect private data or execute commands. Never claim to have done so.',
+          instructions: CHAT_STYLE,
           input: call.slice(0, 1000),
           maxOutputTokens: 250,
         }));
         response.payload = { content: answer.slice(0, 1900), allowedMentions: { parse: [], repliedUser: false } };
       } catch (error) {
+        if (error.message.startsWith('Please wait')) {
+          response.payload.content = 'Cho mình vài giây nhé, mỗi người có một lượt hỏi AI trong 30 giây.';
+        }
         console.warn('[Mention reply]', error.message);
       }
     }

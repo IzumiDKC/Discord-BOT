@@ -35,6 +35,8 @@ AI calls have a 30-second per-user cooldown, one concurrent call per server, and
 
 ## Bot calls and mood radio
 
+Try `@Hoshi có quyền admin không?`, `@Hoshi ai trong voice?` or `@Hoshi ai onl?`. Hoshi answers these locally, without sending a roster to the AI provider. A voice chat shows its own room. Elsewhere the voice list is limited to public rooms visible to the caller and bot. Presence answers use cached members of the current channel only and exclude bots and offline/invisible accounts. Counts may be incomplete. Enable Presence Intent in the Discord Developer Portal before setting `DISCORD_PRESENCE_ENABLED=true` and restarting. This is optional and independent of Administrator permissions.
+
 Mention the bot, reply to a bot message, type its display name followed by "ơi", or use `m help`. Calls take priority over song requests. Greetings, controls, queue questions and exact FAQ matches work locally. Optionally set `MENTION_AI_ENABLED=true` with an API key and an available model to send an unrecognized, addressed question (up to 1,000 characters, no chat history) to the assistant. Answers are public in the original channel.
 
 Radio reads **text in the voice channel**, not microphone audio. Default: `1588185471895347290`, override with `RADIO_CHANNEL_ID`. Enable Message Content Intent and grant View Channel, Send Messages, Embed Links, Connect and Speak. This feature needs a working FFmpeg binary, no new slash commands.

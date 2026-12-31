@@ -24,6 +24,7 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildVoiceStates,
+    ...(process.env.DISCORD_PRESENCE_ENABLED === 'true' ? [GatewayIntentBits.GuildPresences] : []),
     GatewayIntentBits.GuildMembers,
   ],
 });

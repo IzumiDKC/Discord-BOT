@@ -1,5 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const { trackTitle } = require('./musicPresence');
+const { serverQuestion, serverReply } = require('./hoshiChat');
 
 const COOLDOWN_MS = 8_000;
 const cooldowns = new Map();
@@ -105,12 +106,6 @@ function responseFor(intent, message, client) {
       };
     case 'identity':
       return { title: client.user?.username || 'Hoshi', description: 'Mình là bot âm nhạc và tiện ích của server. Gõ `m help` hoặc mention mình khi cần nhé.' };
-    case 'thanks':
-      return { title: '💗 Không có gì!', description: 'Cứ gõ `m help` khi bạn cần nhé.' };
-    case 'greeting':
-      return { title: `👋 Chào ${message.member?.displayName || message.author.username}!`, description: 'Mình đây! Bạn muốn nghe nhạc hay cần mình giúp gì?' };
-    case 'fallback':
-      return { title: '🤔 Mình chưa hiểu rõ', description: 'Thử `m help`, `m now`, `m queue`, `m play` hoặc `m controls` nhé.' };
     default:
       return null;
   }
@@ -120,8 +115,9 @@ function createAutoReply(message, client, now = Date.now(), call = botCall(messa
   if (!message.content || message.author.bot || message.webhookId) return null;
 
   const normalized = normalizeText(call ?? message.content);
-  const intent = call !== null && (!normalized || normalized === 'oi')
-    ? 'greeting' : detectIntent(normalized, call !== null);
+  const serverIntent = call !== null && message.guild && serverQuestion(normalized);
+  const intent = serverIntent || (call !== null && (!normalized || normalized === 'oi')
+    ? 'greeting' : detectIntent(normalized, call !== null));
   if (!intent) return null;
 
   const cooldownKey = `${message.guildId || 'dm'}:${message.author.id}`;
@@ -135,10 +131,17 @@ function createAutoReply(message, client, now = Date.now(), call = botCall(messa
   }
   cooldowns.set(cooldownKey, now);
 
+  const plain = content => ({
+    intent, payload: { content, allowedMentions: { parse: [], repliedUser: false } },
+  });
+  if (serverIntent) return plain(serverReply(serverIntent, message, client));
+  if (intent === 'greeting') return plain(`Ơi, ${message.member?.displayName || message.author.username} gọi mình hả?`);
+  if (intent === 'thanks') return plain('Có gì đâu, cứ gọi mình nhé!');
   const faq = intent === 'fallback' && message.guildId
     ? Object.values(client.musicLibrary?.faq?.(message.guildId) || {})
       .find(entry => normalizeText(entry.question) === normalized)
     : null;
+  if (intent === 'fallback' && !faq) return plain('Mình chưa bắt được ý, nói rõ hơn chút được không?');
   const response = faq ? { title: 'FAQ', description: faq.answer } : responseFor(intent, message, client);
   if (!response) return null;
 
