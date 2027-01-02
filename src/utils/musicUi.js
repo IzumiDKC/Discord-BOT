@@ -149,11 +149,16 @@ function addedToQueueEmbed({
 
 function musicRequestEmbed({ requester, resolvedInput, searchResult, shouldShuffle = false, track }) {
   const sourceName = platformLabel(resolvedInput.platform);
+  const trackCount = searchResult?.playlist?.tracks?.length || searchResult?.tracks?.length || 1;
+  let notice = null;
+  if (resolvedInput.isMix) {
+    notice = trackCount > 1
+      ? `Đã thêm **${trackCount} bài** từ YouTube Mix. Danh sách có thể khác trên tài khoản của bạn.`
+      : 'YouTube chỉ trả về 1 bài khả dụng cho Mix này. Thử gửi link playlist đã lưu.';
+  }
   return addedToQueueEmbed({
     collection: searchResult?.playlist,
-    notice: resolvedInput.automaticMixRemoved
-      ? 'Đã bỏ YouTube Mix tự sinh và chỉ thêm đúng video bạn gửi.'
-      : null,
+    notice,
     playbackDescription: resolvedInput.directAudio
       ? `Phát audio trực tiếp từ ${sourceName}`
       : `Danh mục ${sourceName}; từng bài được đối chiếu với audio YouTube phù hợp nhất`,
@@ -161,7 +166,7 @@ function musicRequestEmbed({ requester, resolvedInput, searchResult, shouldShuff
     resolvedInput,
     shouldShuffle,
     track,
-    trackCount: searchResult?.tracks?.length || 1,
+    trackCount,
   });
 }
 

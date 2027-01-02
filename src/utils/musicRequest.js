@@ -4,6 +4,7 @@ const { rankSearchTracks } = require('./musicMatcher');
 const {
   preloadSmartMatches,
   resolveDirectUrlTrack,
+  resolveYoutubeMix,
   resolveYoutubePlaylistTracks,
   resolveYoutubeVideoTrack,
   smartMusicBridge,
@@ -35,6 +36,7 @@ async function resolvePlayableQuery(client, resolvedInput, requester) {
   }
 
   if (resolvedInput.platform === 'youtube' && resolvedInput.collectionType === 'playlist' && typeof client.player.search === 'function') {
+    if (resolvedInput.isMix) return resolveYoutubeMix(resolvedInput, client.player, requester);
     const searchResult = await client.player.search(resolvedInput.query, {
       requestedBy: requester,
       searchEngine: QueryType.YOUTUBE_PLAYLIST,
