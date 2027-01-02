@@ -2,6 +2,7 @@
 
 After pulling the branch and installing dependencies, run `npm run deploy` once to register the new slash commands, then `pm2 restart discordbot --update-env`.
 
+- `/play` and music channel messages: a YouTube Mix link (`list=RD...` or `UL...`) queues the available Mix entries once, starting with the selected video unless shuffled. This is a snapshot, not continuous radio; it can differ from your personal Mix. The fallback playlist lookup requests up to 100 entries. For one video, send just `https://www.youtube.com/watch?v=VIDEO_ID`.
 - `/music alternatives`: choose another YouTube audio version for the current song. Only the user who opened the menu can select, and they must be in the bot's voice channel.
 - `/library favorite`, `favorites`, `unfavorite`: manage your favorite songs.
 - `/library save`, `playlists`, `load`, `delete`: manage personal playlists. A playlist stores up to 25 songs.

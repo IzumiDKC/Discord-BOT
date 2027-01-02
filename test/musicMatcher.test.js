@@ -14,13 +14,26 @@ const {
 } = require('../src/utils/musicMatcher');
 const { resolveYoutubeVideoTrack } = require('../src/utils/smartMusicBridge');
 
-test('treats a YouTube RD radio mix as one requested video', () => {
-  const result = resolveMusicInput('<https://www.youtube.com/watch?v=abc123xyz00&list=RDabc123xyz00&start_radio=1>');
+test('keeps both the selected video and the YouTube Mix in shared links', () => {
+  const url = 'https://www.youtube.com/watch?v=QQ0MyUtR9Ms&list=RDQQ0MyUtR9Ms&start_radio=1';
+  for (const link of [url, '<' + url + '>', '[' + url + '](' + url.replaceAll('&', '\\&') + ')']) {
+    const result = resolveMusicInput(link);
+    assert.equal(result.searchEngine, QueryType.YOUTUBE_PLAYLIST);
+    assert.equal(result.videoId, 'QQ0MyUtR9Ms');
+    assert.equal(result.isMix, true);
+    assert.equal(result.query, url);
+  }
+  const video = resolveMusicInput('https://www.youtube.com/watch?v=QQ0MyUtR9Ms');
+  assert.equal(video.searchEngine, QueryType.YOUTUBE_VIDEO);
+  assert.equal(video.collectionType, 'track');
+});
 
-  assert.equal(result.searchEngine, QueryType.YOUTUBE_VIDEO);
-  assert.equal(result.videoId, 'abc123xyz00');
-  assert.equal(result.automaticMixRemoved, true);
-  assert.equal(new URL(result.query).searchParams.has('list'), false);
+test('respects the selected video over the Mix seed and does not invent IDs for opaque lists', () => {
+  const short = resolveMusicInput('https://youtu.be/abc123xyz00?list=ULQQ0MyUtR9Ms&si=abc');
+  assert.equal(short.query, 'https://www.youtube.com/watch?v=abc123xyz00&list=ULQQ0MyUtR9Ms');
+  const opaque = resolveMusicInput('https://music.youtube.com/playlist?list=RDAMVMQQ0MyUtR9Ms');
+  assert.equal(opaque.videoId, undefined);
+  assert.equal(opaque.query, 'https://www.youtube.com/playlist?list=RDAMVMQQ0MyUtR9Ms');
 });
 
 test('extracts exact YouTube video ID from shorts, live, embed, music, pure RD mix, and messy share text', () => {
@@ -55,7 +68,7 @@ test('keeps real YouTube playlists and album playlists intact and canonicalized'
   assert.equal(playlist.searchEngine, QueryType.YOUTUBE_PLAYLIST);
   assert.equal(playlist.query, 'https://www.youtube.com/playlist?list=PL1234567890');
   assert.equal(album.searchEngine, QueryType.YOUTUBE_PLAYLIST);
-  assert.equal(playlist.automaticMixRemoved, false);
+  assert.equal(playlist.isMix, false);
 });
 
 test('recognizes Spotify albums and Apple Music links with exact query types', () => {

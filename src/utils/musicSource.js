@@ -41,7 +41,9 @@ function unwrapDiscordUrl(value) {
 }
 
 function extractUrlFromText(value) {
-  const unwrapped = unwrapDiscordUrl(value);
+  const unwrapped = unwrapDiscordUrl(value).replace(/\\&/g, '&');
+  const markdown = unwrapped.match(/^\[[^\]]*\]\((https?:\/\/[^\s<>]+)\)$/i);
+  if (markdown) return markdown[1];
   if (/^https?:\/\/\S+$/i.test(unwrapped)) {
     return unwrapped.replace(TRAILING_PUNCTUATION_RE, '');
   }
@@ -122,10 +124,8 @@ function extractYoutubeVideoId(input) {
   }
 
   const list = url.searchParams.get('list');
-  if (isYoutubeAutoMix(list) && list.length >= 13) {
-    const tail = list.slice(-11);
-    return validVideoId(tail);
-  }
+  // Only RD/UL + an exact video ID encodes a seed. Longer radio IDs can be opaque.
+  if (isYoutubeAutoMix(list) && list.length === 13) return validVideoId(list.slice(2));
 
   return null;
 }
@@ -138,7 +138,6 @@ function resolveYoutubeInput(url) {
       searchEngine: QueryType.YOUTUBE_SEARCH,
       platform: 'youtube',
       collectionType: 'search',
-      automaticMixRemoved: false,
       directAudio: true,
       isUrl: false,
     };
@@ -152,26 +151,22 @@ function resolveYoutubeInput(url) {
     : null;
   const targetId = videoId || fallbackWatchId;
 
-  if (targetId && isYoutubeAutoMix(playlistId)) {
+  if (playlistId) {
+    const isMix = isYoutubeAutoMix(playlistId);
+    // The playlist extractor needs both v and list for a seeded Mix.
+    const playlist = new URL(isMix && videoId
+      ? 'https://www.youtube.com/watch'
+      : 'https://www.youtube.com/playlist');
+    if (isMix && videoId) playlist.searchParams.set('v', videoId);
+    playlist.searchParams.set('list', playlistId);
+    if (isMix && url.searchParams.get('start_radio') === '1') playlist.searchParams.set('start_radio', '1');
     return {
-      query: `https://www.youtube.com/watch?v=${targetId}`,
-      searchEngine: QueryType.YOUTUBE_VIDEO,
-      platform: 'youtube',
-      collectionType: 'track',
-      automaticMixRemoved: true,
-      directAudio: true,
-      isUrl: true,
-      ...(videoId ? { videoId } : {}),
-    };
-  }
-
-  if (playlistId && !isYoutubeAutoMix(playlistId)) {
-    return {
-      query: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+      query: playlist.href,
       searchEngine: QueryType.YOUTUBE_PLAYLIST,
       platform: 'youtube',
       collectionType: 'playlist',
-      automaticMixRemoved: false,
+      isMix,
+      ...(isMix && videoId ? { videoId } : {}),
       directAudio: true,
       isUrl: true,
       playlistId,
@@ -184,7 +179,6 @@ function resolveYoutubeInput(url) {
       searchEngine: QueryType.YOUTUBE_VIDEO,
       platform: 'youtube',
       collectionType: 'track',
-      automaticMixRemoved: false,
       directAudio: true,
       isUrl: true,
       ...(videoId ? { videoId } : {}),
@@ -196,7 +190,6 @@ function resolveYoutubeInput(url) {
     searchEngine: QueryType.YOUTUBE_VIDEO,
     platform: 'youtube',
     collectionType: 'unknown',
-    automaticMixRemoved: false,
     directAudio: true,
     isUrl: true,
     unsupportedUrl: true,
@@ -216,7 +209,6 @@ function resolveSpotifyInput(url) {
       searchEngine: QueryType.SPOTIFY_SONG,
       platform: 'spotify',
       collectionType: 'unknown',
-      automaticMixRemoved: false,
       directAudio: false,
       isUrl: true,
       unsupportedUrl: true,
@@ -235,7 +227,6 @@ function resolveSpotifyInput(url) {
     searchEngine,
     platform: 'spotify',
     collectionType: type === 'album' ? 'album' : type === 'playlist' ? 'playlist' : 'track',
-    automaticMixRemoved: false,
     directAudio: false,
     isUrl: true,
   };
@@ -250,7 +241,6 @@ function resolveAppleMusicInput(url) {
       searchEngine: QueryType.APPLE_MUSIC_SONG,
       platform: 'apple_music',
       collectionType: 'track',
-      automaticMixRemoved: false,
       directAudio: false,
       isUrl: true,
     };
@@ -261,7 +251,6 @@ function resolveAppleMusicInput(url) {
       searchEngine: QueryType.APPLE_MUSIC_PLAYLIST,
       platform: 'apple_music',
       collectionType: 'playlist',
-      automaticMixRemoved: false,
       directAudio: false,
       isUrl: true,
     };
@@ -272,7 +261,6 @@ function resolveAppleMusicInput(url) {
       searchEngine: QueryType.APPLE_MUSIC_ALBUM,
       platform: 'apple_music',
       collectionType: 'album',
-      automaticMixRemoved: false,
       directAudio: false,
       isUrl: true,
     };
@@ -282,7 +270,6 @@ function resolveAppleMusicInput(url) {
     searchEngine: QueryType.APPLE_MUSIC_SONG,
     platform: 'apple_music',
     collectionType: 'unknown',
-    automaticMixRemoved: false,
     directAudio: false,
     isUrl: true,
     unsupportedUrl: true,
@@ -304,7 +291,6 @@ function resolveMusicInput(rawQuery) {
           searchEngine: QueryType.AUTO,
           platform: 'unknown',
           collectionType: 'unknown',
-          automaticMixRemoved: false,
           directAudio: false,
           isUrl: true,
           unsupportedUrl: true,
@@ -325,7 +311,6 @@ function resolveMusicInput(rawQuery) {
           searchEngine: QueryType.AUTO,
           platform,
           collectionType: 'unknown',
-          automaticMixRemoved: false,
           directAudio: platform !== 'spotify',
           isUrl: true,
           isShortLink: true,
@@ -345,7 +330,6 @@ function resolveMusicInput(rawQuery) {
             searchEngine: QueryType.SOUNDCLOUD_TRACK,
             platform: 'soundcloud',
             collectionType: 'unknown',
-            automaticMixRemoved: false,
             directAudio: true,
             isUrl: true,
             unsupportedUrl: true,
@@ -357,7 +341,6 @@ function resolveMusicInput(rawQuery) {
           searchEngine: isSet ? QueryType.SOUNDCLOUD_PLAYLIST : QueryType.SOUNDCLOUD_TRACK,
           platform: 'soundcloud',
           collectionType: isSet ? 'playlist' : 'track',
-          automaticMixRemoved: false,
           directAudio: true,
           isUrl: true,
         };
@@ -370,7 +353,6 @@ function resolveMusicInput(rawQuery) {
         searchEngine: QueryType.AUTO,
         platform: 'direct',
         collectionType: 'track',
-        automaticMixRemoved: false,
         directAudio: true,
         isUrl: true,
       };
@@ -384,7 +366,6 @@ function resolveMusicInput(rawQuery) {
     searchEngine: QueryType.YOUTUBE_SEARCH,
     platform: 'youtube',
     collectionType: 'search',
-    automaticMixRemoved: false,
     directAudio: true,
     isUrl: false,
   };

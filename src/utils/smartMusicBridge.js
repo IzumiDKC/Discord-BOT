@@ -255,6 +255,7 @@ async function resolveYoutubePlaylistTracks(playlistUrl, player, requestedBy) {
   });
 
   playlist.tracks = entries
+    .filter(Boolean)
     .map(entry => ytDlpTrack(player, extractor, requestedBy, entry, {
       source: 'youtube',
       queryType: QueryType.YOUTUBE_VIDEO,
@@ -263,6 +264,48 @@ async function resolveYoutubePlaylistTracks(playlistUrl, player, requestedBy) {
     .filter(Boolean);
 
   if (!playlist.tracks.length) throw new Error('No playable videos found in playlist.');
+  return playlist;
+}
+
+async function resolveYoutubeMix(input, player, requestedBy) {
+  const { query, videoId } = input;
+  const result = await withTimeout(
+    player.search(query, { requestedBy, searchEngine: QueryType.YOUTUBE_PLAYLIST, ignoreCache: true }),
+    SEARCH_TIMEOUT_MS,
+    'YouTube Mix lookup timed out.'
+  ).catch(() => null);
+
+  const tracks = new Map();
+  function collect(items) {
+    for (const track of items || []) {
+      const id = extractYoutubeVideoId(track?.url);
+      if (id && !tracks.has(id)) tracks.set(id, track);
+    }
+  }
+
+  // A bare list of search hits is not a playlist. Never enqueue unrelated suggestions.
+  if (result?.playlist) collect(result.tracks?.length ? result.tracks : result.playlist.tracks);
+  let playlist = result?.playlist;
+  if (tracks.size < 2) {
+    const fallback = await resolveYoutubePlaylistTracks(query, player, requestedBy).catch(() => null);
+    if (fallback) {
+      playlist = fallback;
+      collect(fallback.tracks);
+    }
+  }
+  if (videoId && !tracks.has(videoId)) {
+    const seed = await resolveYoutubeVideoTrack(videoId, player, requestedBy).catch(() => null);
+    if (seed) tracks.set(videoId, seed);
+  }
+  if (!tracks.size) throw new Error('YouTube Mix is empty or unavailable.');
+  if (!playlist) return tracks.get(videoId);
+
+  // Keep the selected video first, then preserve the order of the other entries.
+  const first = tracks.get(videoId);
+  if (first) tracks.delete(videoId);
+  playlist.tracks = first ? [first, ...tracks.values()] : [...tracks.values()];
+  playlist.url = query;
+  for (const track of playlist.tracks) track.playlist = playlist;
   return playlist;
 }
 
@@ -488,6 +531,7 @@ module.exports = {
   playbackSourceLabel,
   preloadSmartMatches,
   resolveDirectUrlTrack,
+  resolveYoutubeMix,
   resolveYoutubePlaylistTracks,
   resolveYoutubeVideoTrack,
   searchQueries,
